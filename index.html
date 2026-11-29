@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="he">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>שש בש · Shesh Besh</title>
+<meta name="description" content="שש בש תלת-ממדי: לוח עץ, קוביות מכוס עור, משחק נגד המחשב או אונליין.">
+<meta name="theme-color" content="#0d0907">
+<link rel="icon" type="image/png" href="index.icon.png">
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png">
+<!-- Generated from web/artifact.html by scripts/build_web.sh (public site build). -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@700&family=Heebo:wght@400;500&display=swap">
+<style>
+/* Layout: the game canvas fills the screen; a loading card sits over it until the engine starts.
+   One deliberate dark look: café table at night, gold leaf. */
+:root {
+  --table: #0d0907;
+  --wood: #2a1a10;
+  --gold: #e2bd72;
+  --gold-dim: #8a6a3a;
+  --ink: #f3e6cf;
+  --muted: #b49c7c;
+  --font-display: "Frank Ruhl Libre", "Times New Roman", serif;
+  --font-body: "Heebo", "Arial Hebrew", Arial, sans-serif;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--table);
+  color: var(--ink);
+  font-family: var(--font-body);
+  overflow: hidden;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#canvas {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+#canvas:focus { outline: none; }
+
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background:
+    radial-gradient(120% 70% at 50% 38%, var(--wood) 0%, var(--table) 70%);
+  transition: opacity .5s ease;
+}
+#loader.gone { opacity: 0; pointer-events: none; }
+.card {
+  display: grid;
+  justify-items: center;
+  gap: 1.1rem;
+  width: min(22rem, 100%);
+  text-align: center;
+}
+.dice { display: flex; gap: .7rem; }
+.die {
+  width: 2.6rem; height: 2.6rem;
+  border-radius: .5rem;
+  background: var(--ink);
+  box-shadow: 0 .35rem 1rem rgb(0 0 0 / .55), inset 0 -.2rem 0 rgb(0 0 0 / .12);
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  padding: .38rem;
+  box-sizing: border-box;
+  animation: tumble 1.6s ease-in-out infinite;
+}
+.die:nth-child(2) { animation-delay: .25s; }
+.die i { width: .46rem; height: .46rem; border-radius: 50%; background: var(--table); place-self: center; }
+@keyframes tumble {
+  0%, 100% { transform: rotate(-8deg) translateY(0); }
+  50% { transform: rotate(10deg) translateY(-.4rem); }
+}
+@media (prefers-reduced-motion: reduce) { .die { animation: none; } }
+h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 3.4rem;
+  line-height: 1;
+  color: var(--gold);
+  letter-spacing: .02em;
+  text-shadow: 0 .15rem 1.2rem rgb(226 189 114 / .25);
+}
+.tag { margin: 0; color: var(--muted); font-size: 1rem; }
+.bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(226 189 114 / .16);
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--gold-dim), var(--gold));
+  transition: width .2s linear;
+}
+#status {
+  margin: 0;
+  min-height: 1.3em;
+  font-size: .9rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#status.error { color: var(--ink); line-height: 1.5; }
+</style>
+</head>
+<body>
+
+
+<canvas id="canvas" tabindex="0"></canvas>
+
+<div id="loader" dir="rtl" lang="he">
+  <div class="card">
+    <div class="dice" aria-hidden="true">
+      <div class="die"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="die"><i></i><i style="opacity:0"></i><i></i><i style="opacity:0"></i><i></i><i style="opacity:0"></i><i></i><i style="opacity:0"></i><i></i></div>
+    </div>
+    <h1>שש בש</h1>
+    <p class="tag">לוח עץ, קוביות אמיתיות</p>
+    <div class="bar" role="progressbar" aria-label="טעינה" aria-valuemin="0" aria-valuemax="100"><span id="fill"></span></div>
+    <p id="status">טוען את המשחק…</p>
+  </div>
+</div>
+
+<script>
+// The engine (37 MB) and the game data are published gzip-compressed, under a ".wasm"
+// name so any static host serves them; they are unpacked here in the browser.
+// Godot asks for "index.wasm" and "index.pck" and gets the unpacked streams.
+(function () {
+  const packed = {
+    'index.wasm': ['engine.z.wasm', 'application/wasm'],
+    'index.pck': ['game.z.wasm', 'application/octet-stream'],
+  };
+  const realFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : input.url;
+    const name = url.split('/').pop();
+    if (packed[name] && 'DecompressionStream' in window) {
+      return realFetch(url.slice(0, url.length - name.length) + packed[name][0], init).then(function (r) {
+        if (!r.ok) return r;
+        const body = r.body.pipeThrough(new DecompressionStream('gzip'));
+        return new Response(body, { status: 200, headers: { 'Content-Type': packed[name][1] } });
+      });
+    }
+    return realFetch(input, init);
+  };
+})();
+</script>
+<script src="index.js"></script>
+<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":4466812,"index.wasm":37643798},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+(function () {
+  const loader = document.getElementById('loader');
+  const fill = document.getElementById('fill');
+  const status = document.getElementById('status');
+  const bar = loader.querySelector('.bar');
+
+  function fail(msg) {
+    status.className = 'error';
+    status.textContent = msg;
+  }
+
+  if (!('DecompressionStream' in window)) {
+    fail('הדפדפן הזה ישן מדי. עדכנו את הדפדפן (ספארי 16.4 ומעלה, או כרום) ונסו שוב.');
+    return;
+  }
+  const missing = Engine.getMissingFeatures({ threads: false });
+  if (missing.length) {
+    fail('הדפדפן לא תומך ב-WebGL 2, שהמשחק צריך. נסו בכרום או בספארי מעודכן.');
+    return;
+  }
+
+  const engine = new Engine(GODOT_CONFIG);
+  engine.startGame({
+    onProgress: function (current, total) {
+      if (current > 0 && total > 0) {
+        const pct = Math.min(100, Math.round(current / total * 100));
+        fill.style.width = pct + '%';
+        bar.setAttribute('aria-valuenow', pct);
+        status.textContent = pct < 100 ? 'טוען… ' + pct + '%' : 'מכין את הלוח…';
+      }
+    },
+  }).then(function () {
+    loader.classList.add('gone');
+    setTimeout(function () { loader.remove(); }, 600);
+  }, function (err) {
+    console.error(err);
+    fail('המשחק לא נטען: ' + (err && err.message ? err.message : err) + '. רעננו את הדף כדי לנסות שוב.');
+  });
+})();
+</script>
+
+</body>
+</html>
